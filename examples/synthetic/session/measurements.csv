@@ -1,0 +1,5 @@
+measurement_id,patch_id,order,X,Y,Z,source_ref
+m-27,middle,30,39,41.125000,44,"demo archive, record 3"
+m-09,black,10,0,0,0,
+m-02,white,40,95,100,108,demo white
+m-63,middle,20,37,39,42,demo middle

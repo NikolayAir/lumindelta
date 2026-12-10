@@ -1,11 +1,13 @@
 import json
 import re
 import shutil
+from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-from lumindelta.inputs import InputError, _read_manifest
+from lumindelta import InputError, load_session
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "synthetic" / "session"
 
@@ -17,25 +19,85 @@ def session_directory(tmp_path: Path) -> Path:
     return directory
 
 
-def test_loads_session_manifest(session_directory: Path):
-    path = session_directory / "session.json"
-    manifest = _read_manifest(path.read_text(encoding="utf-8"), path)
+def test_loads_readings_in_acquisition_order_with_source_evidence(
+    session_directory: Path,
+):
+    manifest_path = session_directory / "session.json"
+    table_path = session_directory / "measurements.csv"
+    manifest_bytes = manifest_path.read_bytes()
+    table_bytes = table_path.read_bytes()
 
-    assert manifest["schema_version"] == 1
-    assert manifest["data_kind"] == "synthetic"
-    assert manifest["observer"] == "CIE 1931 2 degree"
-    assert manifest["xyz_scale"] == "absolute"
-    assert manifest["y_unit"] == "cd/m2"
-    assert manifest["stimulus"] == "SDR RGB8 full range"
-    assert manifest["conditions"]["ambient_light"] is None
-    assert manifest["conditions"]["warm_up"] is None
-    assert manifest["conditions"]["brightness_setting"] == "40%"
-    assert manifest["patches"] == {
+    session = load_session(str(session_directory))
+
+    assert session.manifest["schema_version"] == 1
+    assert session.manifest["data_kind"] == "synthetic"
+    assert session.manifest["observer"] == "CIE 1931 2 degree"
+    assert session.manifest["xyz_scale"] == "absolute"
+    assert session.manifest["y_unit"] == "cd/m2"
+    assert session.manifest["stimulus"] == "SDR RGB8 full range"
+    assert session.manifest["conditions"]["ambient_light"] is None
+    assert session.manifest["conditions"]["warm_up"] is None
+    assert session.manifest["conditions"]["brightness_setting"] == "40%"
+    assert session.manifest["patches"] == {
         "black": 0,
         "middle": 128,
         "high-grey": 192,
         "white": 255,
     }
+
+    assert [
+        (item.measurement_id, item.patch_id, item.order, item.csv_line, item.source_ref)
+        for item in session.readings
+    ] == [
+        ("m-09", "black", 10, 3, None),
+        ("m-63", "middle", 20, 5, "demo middle"),
+        ("m-27", "middle", 30, 2, "demo archive, record 3"),
+        ("m-02", "white", 40, 4, "demo white"),
+    ]
+    assert [tuple(str(value) for value in item.xyz) for item in session.readings] == [
+        ("0", "0", "0"),
+        ("37", "39", "42"),
+        ("39", "41.125000", "44"),
+        ("95", "100", "108"),
+    ]
+    assert isinstance(session.readings[0].xyz[1], Decimal)
+    assert session.manifest_sha256 == sha256(manifest_bytes).hexdigest()
+    assert session.measurements_sha256 == sha256(table_bytes).hexdigest()
+    assert manifest_path.read_bytes() == manifest_bytes
+    assert table_path.read_bytes() == table_bytes
+
+
+def test_fingerprints_include_byte_order_mark_and_original_line_endings(
+    session_directory: Path,
+):
+    original = load_session(session_directory)
+    manifest_path = session_directory / "session.json"
+    table_path = session_directory / "measurements.csv"
+    manifest_bytes = b"\xef\xbb\xbf" + manifest_path.read_bytes().replace(
+        b"\n", b"\r\n"
+    )
+    table_bytes = b"\xef\xbb\xbf" + table_path.read_bytes().replace(b"\n", b"\r\n")
+    manifest_path.write_bytes(manifest_bytes)
+    table_path.write_bytes(table_bytes)
+
+    session = load_session(session_directory)
+
+    assert session.manifest == original.manifest
+    assert session.readings == original.readings
+    assert session.manifest_sha256 == sha256(manifest_bytes).hexdigest()
+    assert session.measurements_sha256 == sha256(table_bytes).hexdigest()
+    assert session.manifest_sha256 != original.manifest_sha256
+    assert session.measurements_sha256 != original.measurements_sha256
+
+
+@pytest.mark.parametrize("field", ['meter"spot', '"meter""spot"'])
+def test_preserves_double_quotes_in_source_refs(session_directory: Path, field: str):
+    path = session_directory / "measurements.csv"
+    path.write_bytes(path.read_bytes() + f"m-55,middle,50,37,39,42,{field}\n".encode())
+
+    session = load_session(session_directory)
+
+    assert session.readings[-1].source_ref == 'meter"spot'
 
 
 @pytest.mark.parametrize(
@@ -72,7 +134,7 @@ def test_rejects_invalid_manifest_fields(
     path.write_text(json.dumps(manifest), encoding="utf-8")
 
     with pytest.raises(InputError, match=rf"session\.json:.*{re.escape(diagnostic)}"):
-        _read_manifest(path.read_text(encoding="utf-8"), path)
+        load_session(session_directory)
 
 
 @pytest.mark.parametrize(
@@ -90,4 +152,108 @@ def test_rejects_ambiguous_or_nonstandard_manifest_json(
     path.write_text(text, encoding="utf-8")
 
     with pytest.raises(InputError, match=rf"session\.json:.*{re.escape(diagnostic)}"):
-        _read_manifest(path.read_text(encoding="utf-8"), path)
+        load_session(session_directory)
+
+
+@pytest.mark.parametrize(
+    ("row", "diagnostic"),
+    [
+        ("m-63,middle,50,37,39,42,", "duplicate measurement_id 'm-63'"),
+        ("m-55,middle,20,37,39,42,", "duplicate acquisition order 20"),
+        ("m-55,unknown,50,37,39,42,", "patch_id 'unknown' has no manifest definition"),
+        ("m-55,middle,0,37,39,42,", "order must be a positive integer"),
+        ("m-55,middle,050,37,39,42,", "order must be a positive integer"),
+        ("m-55,middle,50,37,-0.01,42,", "Y must be a decimal"),
+        ("m-55,middle,50,37,NaN,42,", "Y must be a decimal"),
+        ("m-55,middle,50,37,Infinity,42,", "Y must be a decimal"),
+        ("m-55,middle,50,37,1e2,42,", "Y must be a decimal"),
+        ("m-55,middle,50,37,1000000,42,", "Y must be a decimal"),
+        ("m-55,middle,50,37,1.0000001,42,", "Y must be a decimal"),
+        ("m-55,middle,50,37,,42,", "Y must be a decimal"),
+        ("m-55,middle,50,37,39,42", "expected 7 CSV fields"),
+        ('m-55,middle,50,37,39,42,"unterminated', "unexpected end of data"),
+        (
+            'm-55,middle,50,37,39,42,"one\ntwo"',
+            "source_ref must be empty or 1–500 printable characters without surrounding whitespace",
+        ),
+    ],
+)
+def test_rejects_csv_rows_at_first_physical_line_without_changing_inputs(
+    session_directory: Path, row: str, diagnostic: str
+):
+    manifest_path = session_directory / "session.json"
+    table_path = session_directory / "measurements.csv"
+    manifest_bytes = manifest_path.read_bytes()
+    row_bytes = table_path.read_bytes() + (row + "\n").encode()
+    table_path.write_bytes(row_bytes)
+
+    with pytest.raises(
+        InputError, match=rf"measurements\.csv:6:.*{re.escape(diagnostic)}"
+    ):
+        load_session(session_directory)
+
+    assert manifest_path.read_bytes() == manifest_bytes
+    assert table_path.read_bytes() == row_bytes
+
+
+def test_missing_table_diagnostic_names_file(session_directory: Path):
+    path = session_directory / "measurements.csv"
+    path.unlink()
+
+    with pytest.raises(InputError, match=rf"{re.escape(str(path))}:"):
+        load_session(session_directory)
+
+
+def test_rejects_wrong_csv_header_at_first_line(session_directory: Path):
+    path = session_directory / "measurements.csv"
+    path.write_bytes(path.read_bytes().replace(b",X,Y,Z,", b",Y,X,Z,", 1))
+
+    with pytest.raises(InputError, match=r"measurements\.csv:1: expected CSV header"):
+        load_session(session_directory)
+
+
+def test_rejects_header_only_csv(session_directory: Path):
+    path = session_directory / "measurements.csv"
+    path.write_bytes(path.read_bytes().partition(b"\n")[0] + b"\n")
+
+    with pytest.raises(
+        InputError, match=r"measurements\.csv:2: requires at least one measurement row"
+    ):
+        load_session(session_directory)
+
+
+@pytest.mark.parametrize("filename", ["session.json", "measurements.csv"])
+def test_invalid_utf8_byte_offset_includes_bom(session_directory: Path, filename: str):
+    (session_directory / filename).write_bytes(b"\xef\xbb\xbf{\xff}")
+
+    with pytest.raises(
+        InputError, match=rf"{re.escape(filename)}: invalid UTF-8 at byte offset 4"
+    ):
+        load_session(session_directory)
+
+
+@pytest.mark.parametrize(
+    ("filename", "limit"),
+    [("session.json", 65_536), ("measurements.csv", 4_194_304)],
+)
+def test_applies_file_size_limits_before_parsing(
+    session_directory: Path, filename: str, limit: int
+):
+    (session_directory / filename).write_bytes(b" " * (limit + 1))
+
+    with pytest.raises(
+        InputError, match=rf"{re.escape(filename)}: exceeds {limit:,} bytes"
+    ):
+        load_session(session_directory)
+
+
+def test_rejects_first_reading_beyond_row_limit(session_directory: Path):
+    path = session_directory / "measurements.csv"
+    header = path.read_bytes().partition(b"\n")[0] + b"\n"
+    rows = (f"r-{order},black,{order},0,0,0,\n" for order in range(1, 20_002))
+    path.write_bytes(header + "".join(rows).encode())
+
+    with pytest.raises(
+        InputError, match=r"measurements\.csv:20002: exceeds 20,000 measurement rows"
+    ):
+        load_session(session_directory)

@@ -1,9 +1,14 @@
-"""Validate manifests for recorded SDR measurement sessions."""
+"""Load a session manifest and its recorded tristimulus readings."""
 
+import csv
+import hashlib
+import io
 import json
 import re
 from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 
@@ -11,6 +16,8 @@ MANIFEST_VERSION = 1
 OBSERVER = "CIE 1931 2 degree"
 Y_UNIT = "cd/m2"
 STIMULUS = "SDR RGB8 full range"
+MANIFEST_NAME = "session.json"
+MEASUREMENTS_NAME = "measurements.csv"
 CONDITIONS = (
     "display_id",
     "instrument_id",
@@ -23,9 +30,14 @@ CONDITIONS = (
     "ambient_light",
     "warm_up",
 )
+CSV_COLUMNS = ("measurement_id", "patch_id", "order", "X", "Y", "Z", "source_ref")
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+_ORDER = re.compile(r"[1-9][0-9]{0,7}")
+_DECIMAL = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,6})?")
 _TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+type XYZ = tuple[Decimal, Decimal, Decimal]
 
 
 class InputError(ValueError):
@@ -44,6 +56,57 @@ class SessionManifest(TypedDict):
     stimulus: str
     conditions: dict[str, str | None]
     patches: dict[str, int]
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One recorded XYZ observation and its source location."""
+
+    measurement_id: str
+    patch_id: str
+    order: int
+    xyz: XYZ
+    csv_line: int
+    source_ref: str | None
+
+
+@dataclass(frozen=True)
+class Session:
+    """Validated manifest, acquisition-ordered readings and input fingerprints."""
+
+    manifest: SessionManifest
+    readings: tuple[Reading, ...]
+    manifest_sha256: str
+    measurements_sha256: str
+
+
+def load_session(directory: str | Path) -> Session:
+    """Load a session directory, raising InputError if either file is invalid."""
+    root = Path(directory)
+    manifest_path = root / MANIFEST_NAME
+    table_path = root / MEASUREMENTS_NAME
+    text, manifest_digest = _read_text(manifest_path, 64 * 1024)
+    manifest = _read_manifest(text, manifest_path)
+    text, table_digest = _read_text(table_path, 4 * 1024 * 1024)
+    readings = _read_measurements(text, table_path, manifest["patches"])
+    return Session(manifest, readings, manifest_digest, table_digest)
+
+
+def _read_text(path: Path, limit: int) -> tuple[str, str]:
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+    except OSError as error:
+        raise InputError(f"{path}: {error.strerror or error}") from error
+    if len(raw) > limit:
+        raise InputError(f"{path}: exceeds {limit:,} bytes")
+    try:
+        text = raw.decode("utf-8").removeprefix("\ufeff")
+    except UnicodeDecodeError as error:
+        raise InputError(
+            f"{path}: invalid UTF-8 at byte offset {error.start}"
+        ) from error
+    return text, hashlib.sha256(raw).hexdigest()
 
 
 def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -82,7 +145,9 @@ def _identifier(value: object, field: str) -> str:
     )
 
 
-def _text_or_unknown(value: object, field: str) -> str | None:
+def _text_or_unknown(
+    value: object, field: str, *, missing_description: str = "null"
+) -> str | None:
     if value is None:
         return None
     if (
@@ -93,7 +158,7 @@ def _text_or_unknown(value: object, field: str) -> str | None:
     ):
         return value
     raise InputError(
-        f"{field} must be null or 1–500 printable characters without surrounding whitespace"
+        f"{field} must be {missing_description} or 1–500 printable characters without surrounding whitespace"
     )
 
 
@@ -177,3 +242,65 @@ def _read_manifest(text: str, path: Path) -> SessionManifest:
         )
     except (ValueError, RecursionError) as error:
         raise InputError(f"{path}: {error}") from error
+
+
+def _component(value: str, name: str) -> Decimal:
+    if _DECIMAL.fullmatch(value):
+        return Decimal(value)
+    raise InputError(
+        f"{name} must be a decimal from 0 to 999999.999999 with up to six fractional digits"
+    )
+
+
+def _read_measurements(
+    text: str, path: Path, patches: dict[str, int]
+) -> tuple[Reading, ...]:
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    readings: list[Reading] = []
+    identifiers: set[str] = set()
+    orders: set[int] = set()
+    line = 1
+    try:
+        if next(reader, None) != list(CSV_COLUMNS):
+            raise InputError(f"expected CSV header {','.join(CSV_COLUMNS)}")
+        while True:
+            line = reader.line_num + 1
+            row = next(reader, None)
+            if row is None:
+                break
+            if len(readings) >= 20_000:
+                raise InputError("exceeds 20,000 measurement rows")
+            if len(row) != len(CSV_COLUMNS):
+                raise InputError(f"expected {len(CSV_COLUMNS)} CSV fields")
+            measurement_id, patch_id, order_text, x, y, z, source_ref = row
+            _identifier(measurement_id, "measurement_id")
+            if measurement_id in identifiers:
+                raise InputError(f"duplicate measurement_id {measurement_id!r}")
+            if patch_id not in patches:
+                raise InputError(f"patch_id {patch_id!r} has no manifest definition")
+            if not _ORDER.fullmatch(order_text):
+                raise InputError(
+                    "order must be a positive integer of at most eight digits"
+                )
+            order = int(order_text)
+            if order in orders:
+                raise InputError(f"duplicate acquisition order {order}")
+            readings.append(
+                Reading(
+                    measurement_id=measurement_id,
+                    patch_id=patch_id,
+                    order=order,
+                    xyz=(_component(x, "X"), _component(y, "Y"), _component(z, "Z")),
+                    csv_line=line,
+                    source_ref=_text_or_unknown(
+                        source_ref or None, "source_ref", missing_description="empty"
+                    ),
+                )
+            )
+            identifiers.add(measurement_id)
+            orders.add(order)
+        if not readings:
+            raise InputError("requires at least one measurement row")
+    except (csv.Error, InputError) as error:
+        raise InputError(f"{path}:{line}: {error}") from error
+    return tuple(sorted(readings, key=lambda reading: reading.order))
