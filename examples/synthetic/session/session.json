@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "session_id": "synthetic-session",
+  "data_kind": "synthetic",
+  "acquired_at": "2026-01-15T10:00:00Z",
+  "provenance": "Invented XYZ readings for the session validation example.",
+  "observer": "CIE 1931 2 degree",
+  "xyz_scale": "absolute",
+  "y_unit": "cd/m2",
+  "stimulus": "SDR RGB8 full range",
+  "conditions": {
+    "display_id": "demo-display-01",
+    "instrument_id": "demo-meter-01",
+    "measurement_setup": "Simulated contact setup with fixed integration.",
+    "signal_path": "Simulated SDR test programme with a fixed LUT.",
+    "patch_presentation": "Centred 10% area on black with fixed dwell.",
+    "display_preset": "Demo SDR preset",
+    "brightness_setting": "40%",
+    "adaptive_features": "off",
+    "ambient_light": null,
+    "warm_up": null
+  },
+  "patches": {
+    "black": 0,
+    "middle": 128,
+    "high-grey": 192,
+    "white": 255
+  }
+}
