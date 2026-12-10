@@ -33,4 +33,4 @@ uv run --locked --offline ruff format --check .
 uv run --locked --offline ty check
 ```
 
-The tests use local synthetic data.
+The GitHub Actions workflow runs the same checks on pull requests and pushes to `main`. The tests use local synthetic data.
