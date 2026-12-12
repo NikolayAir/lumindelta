@@ -6,7 +6,7 @@ Place `session.json` and `measurements.csv` in the same directory. The loader re
 
 ## Manifest version 1
 
-Supply every field in the table exactly once. Duplicate JSON members and unexpected or missing fields are input errors. Identifiers preserve case and allow 1–64 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit.
+Supply every field in the table exactly once. Duplicate JSON members and unexpected or missing fields are input errors. Identifiers for sessions (`session_id`), patches (keys in `patches` and the CSV `patch_id`) and readings (`measurement_id`) preserve case. Each allows 1–64 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit.
 
 | Field | Accepted value |
 | --- | --- |
@@ -22,12 +22,14 @@ Supply every field in the table exactly once. Duplicate JSON members and unexpec
 | `conditions` | Object with all acquisition fields below. |
 | `patches` | Object mapping 1–256 patch identifiers to distinct integer codes from 0 to 255. Code `c` denotes `R = G = B = c`. |
 
-Use up to 500 printable characters without surrounding whitespace for text values. Use `null` for unknown conditions. A patch definition may remain in the manifest when there is no corresponding reading. [Synthetic manifest](../examples/synthetic/session/session.json)
+Use 1–500 printable characters without surrounding whitespace for known text values. Use `null` for unknown conditions. A patch definition may remain in the manifest when there is no corresponding reading. [Synthetic manifest](../examples/synthetic/session/session.json)
+
+The `display_id` and `instrument_id` fields follow the text rules and preserve the supplied characters and case. Use a consistent identifier for the individual physical unit across sessions, such as a serial number or laboratory asset ID. Include a unit-specific reference when recording a model name. Use `null` if the individual unit is unknown.
 
 | Condition | What to record |
 | --- | --- |
-| `display_id` | Identifier for the physical display. |
-| `instrument_id` | Identifier for the measuring instrument. |
+| `display_id` | Identifier for the individual physical display. |
+| `instrument_id` | Identifier for the individual measuring instrument. |
 | `measurement_setup` | Procedure, timing, integration, instrument mode and correction, and geometry such as distance and aperture. |
 | `signal_path` | Pattern generator and version, colour management, calibration LUT and other processing that affects the drive signal. |
 | `patch_presentation` | Position, area, background, dwell and acquisition sequence or presentation protocol. |

@@ -137,6 +137,43 @@ def test_rejects_invalid_manifest_fields(
         load_session(session_directory)
 
 
+@pytest.mark.parametrize("field", ["display_id", "instrument_id"])
+@pytest.mark.parametrize(
+    "value",
+    ["Lab A / Équipement #007", pytest.param("A" * 500, id="500-characters"), None],
+)
+def test_preserves_equipment_identifiers(
+    session_directory: Path, field: str, value: str | None
+):
+    path = session_directory / "session.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["conditions"][field] = value
+    path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    session = load_session(session_directory)
+
+    assert session.manifest["conditions"][field] == value
+
+
+@pytest.mark.parametrize("field", ["display_id", "instrument_id"])
+@pytest.mark.parametrize(
+    "value",
+    ["", " Unit-1", "Unit-1\nrev2", pytest.param("A" * 501, id="501-characters"), 42],
+)
+def test_rejects_invalid_equipment_identifiers(
+    session_directory: Path, field: str, value: object
+):
+    path = session_directory / "session.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["conditions"][field] = value
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(
+        InputError, match=rf"session\.json: conditions\.{field} must be null"
+    ):
+        load_session(session_directory)
+
+
 @pytest.mark.parametrize(
     ("replacement", "diagnostic"),
     [
