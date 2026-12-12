@@ -73,10 +73,14 @@ def test_fingerprints_include_byte_order_mark_and_original_line_endings(
     original = load_session(session_directory)
     manifest_path = session_directory / "session.json"
     table_path = session_directory / "measurements.csv"
-    manifest_bytes = b"\xef\xbb\xbf" + manifest_path.read_bytes().replace(
-        b"\n", b"\r\n"
+    manifest_bytes = (
+        manifest_path.read_text(encoding="utf-8")
+        .replace("\n", "\r\n")
+        .encode("utf-8-sig")
     )
-    table_bytes = b"\xef\xbb\xbf" + table_path.read_bytes().replace(b"\n", b"\r\n")
+    table_bytes = (
+        table_path.read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8-sig")
+    )
     manifest_path.write_bytes(manifest_bytes)
     table_path.write_bytes(table_bytes)
 
@@ -84,6 +88,7 @@ def test_fingerprints_include_byte_order_mark_and_original_line_endings(
 
     assert session.manifest == original.manifest
     assert session.readings == original.readings
+    assert [reading.csv_line for reading in session.readings] == [3, 5, 2, 4]
     assert session.manifest_sha256 == sha256(manifest_bytes).hexdigest()
     assert session.measurements_sha256 == sha256(table_bytes).hexdigest()
     assert session.manifest_sha256 != original.manifest_sha256
