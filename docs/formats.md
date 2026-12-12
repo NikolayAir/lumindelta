@@ -60,6 +60,6 @@ Use only readings suitable for the acquisition. Record instrument flags or exclu
 
 ## Loaded session
 
-`lumindelta.load_session` returns the validated manifest and a tuple of individual readings sorted by acquisition order. Each reading contains its identifier, patch identifier, order, XYZ as three `Decimal` values, first physical CSV line and optional source reference. `manifest_sha256` and `measurements_sha256` identify the input bytes. A zero is a reading with a zero component. A declared patch without a measurement has no entry in the readings tuple.
+`lumindelta.load_session` returns the validated manifest and a tuple of individual readings sorted by acquisition order. Each reading contains its identifier, patch identifier, order, XYZ as three `Decimal` values, first physical CSV line and optional source reference. `manifest_sha256` and `measurements_sha256` identify the input bytes. A measured luminance of zero is recorded as a reading with Y = 0. A declared patch without a measurement has no entry in the readings tuple.
 
 The loader opens files for reading and raises `lumindelta.InputError` for rejected input. File-level diagnostics identify the file. CSV record diagnostics also carry a line number. Keep original exports to follow any supplied source references. [Measurement method](method.md)
