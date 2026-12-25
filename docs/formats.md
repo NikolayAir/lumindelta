@@ -64,6 +64,8 @@ Use only readings suitable for the acquisition. Record instrument flags or exclu
 
 The loaded `session.manifest`, `session.manifest["conditions"]` and `session.manifest["patches"]` are read-only mappings. You can look up fields and iterate over them. Item assignment and deletion raise `TypeError`. Unknown conditions remain `None`. Use `dict(session.manifest["patches"])` for a separate editable copy of the patch definitions. Copying the outer mapping alone leaves the nested mappings read-only. If you need a plain dictionary for JSON serialisation, copy the outer mapping and convert both nested mappings with `dict()`.
 
+The nested read-only mappings also cause `copy.deepcopy(session.manifest)`, `pickle.dumps(session)` and `dataclasses.asdict(session)` to raise `TypeError`. Convert the manifest and both nested mappings to ordinary dictionaries when you need a separate serialisable manifest.
+
 To correct a session, edit a copy of the input files and call `load_session` on that directory. The earlier session retains its original values and fingerprints.
 
 The loader opens files for reading and raises `lumindelta.InputError` for rejected input. File-level diagnostics identify the file. CSV record diagnostics also carry a line number. Keep original exports to follow any supplied source references. [Measurement method](method.md)
