@@ -62,4 +62,8 @@ Use only readings suitable for the acquisition. Record instrument flags or exclu
 
 `lumindelta.load_session` returns the validated manifest and a tuple of individual readings sorted by acquisition order. Each reading contains its identifier, patch identifier, order, XYZ as three `Decimal` values, first physical CSV line and optional source reference. `manifest_sha256` and `measurements_sha256` identify the input bytes. A measured luminance of zero is recorded as a reading with Y = 0. A declared patch without a measurement has no entry in the readings tuple.
 
+The loaded `session.manifest`, `session.manifest["conditions"]` and `session.manifest["patches"]` are read-only mappings. You can look up fields and iterate over them. Item assignment and deletion raise `TypeError`. Unknown conditions remain `None`. Use `dict(session.manifest["patches"])` for a separate editable copy of the patch definitions. Copying the outer mapping alone leaves the nested mappings read-only. If you need a plain dictionary for JSON serialisation, copy the outer mapping and convert both nested mappings with `dict()`.
+
+To correct a session, edit a copy of the input files and call `load_session` on that directory. The earlier session retains its original values and fingerprints.
+
 The loader opens files for reading and raises `lumindelta.InputError` for rejected input. File-level diagnostics identify the file. CSV record diagnostics also carry a line number. Keep original exports to follow any supplied source references. [Measurement method](method.md)
