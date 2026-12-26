@@ -60,12 +60,39 @@ Use only readings suitable for the acquisition. Record instrument flags or exclu
 
 ## Loaded session
 
-`lumindelta.load_session` returns the validated manifest and a tuple of individual readings sorted by acquisition order. Each reading contains its identifier, patch identifier, order, XYZ as three `Decimal` values, first physical CSV line and optional source reference. `manifest_sha256` and `measurements_sha256` identify the input bytes. A measured luminance of zero is recorded as a reading with Y = 0. A declared patch without a measurement has no entry in the readings tuple.
+`lumindelta.load_session()` returns a validated `Session` with a read-only manifest and a tuple of individual readings sorted by acquisition order. Each reading contains its measurement identifier, patch identifier, acquisition order, XYZ as three `Decimal` values, the first physical CSV line of the record and an optional source reference.
 
-The loaded `session.manifest`, `session.manifest["conditions"]` and `session.manifest["patches"]` are read-only mappings. You can look up fields and iterate over them. Item assignment and deletion raise `TypeError`. Unknown conditions remain `None`. Use `dict(session.manifest["patches"])` for a separate editable copy of the patch definitions. Copying the outer mapping alone leaves the nested mappings read-only. If you need a plain dictionary for JSON serialisation, copy the outer mapping and convert both nested mappings with `dict()`.
+A reading with Y = 0 records a luminance of 0 cd/m². A declared patch without a measurement has no entry in the readings tuple.
 
-The nested read-only mappings also cause `copy.deepcopy(session.manifest)`, `pickle.dumps(session)` and `dataclasses.asdict(session)` to raise `TypeError`. Convert the manifest and both nested mappings to ordinary dictionaries when you need a separate serialisable manifest.
+### Read-only metadata
 
-To correct a session, edit a copy of the input files and call `load_session` on that directory. The earlier session retains its original values and fingerprints.
+The manifest, acquisition conditions and patch definitions are read-only mappings. This prevents accidental edits to the recorded display identifier or RGB code associated with a reading after validation.
 
-The loader opens files for reading and raises `lumindelta.InputError` for rejected input. File-level diagnostics identify the file. CSV record diagnostics also carry a line number. Keep original exports to follow any supplied source references. [Measurement method](method.md)
+You can look up fields and iterate over the mappings. Item assignment and deletion raise `TypeError`. Unknown acquisition conditions remain `None`.
+
+To correct a session, edit a copy of the input files and call `load_session()` on that directory. The call returns a separate session. The earlier session retains its original values and fingerprints.
+
+### Copying and serialisation
+
+The manifest supports the mapping interface. Calling `session.manifest.copy()` raises `AttributeError`. Use `dict(session.manifest["patches"])` for an editable copy of the patch definitions alone.
+
+`json.dumps(session.manifest)` raises `TypeError`. A shallow copy with `dict(session.manifest)` still contains the nested read-only mappings, so `json.dumps(dict(session.manifest))` raises `TypeError` as well.
+
+To make a separate JSON-serialisable copy of the manifest, convert the outer mapping and both nested mappings to ordinary dictionaries.
+
+```python
+import json
+
+manifest = dict(session.manifest)
+manifest["conditions"] = dict(session.manifest["conditions"])
+manifest["patches"] = dict(session.manifest["patches"])
+payload = json.dumps(manifest)
+```
+
+The example serialises only the manifest copy. The loaded `Session` keeps its read-only mappings. These mappings cause `copy.deepcopy(session.manifest)`, `copy.deepcopy(session)`, `pickle.dumps(session)` and `dataclasses.asdict(session)` to raise `TypeError`.
+
+### Source records and diagnostics
+
+`manifest_sha256` and `measurements_sha256` are the SHA-256 fingerprints of the bytes read from `session.json` and `measurements.csv`, respectively. Serialising the same manifest values again can produce different bytes and a different fingerprint. The stored fingerprints describe the bytes read at load time.
+
+The loader opens the input files for reading and raises `lumindelta.InputError` for rejected input. Diagnostics identify the affected file and, for rejected CSV records, the first physical line of the record. Keep the original exports so you can follow any supplied source references. See [Recording an SDR measurement session](method.md).
