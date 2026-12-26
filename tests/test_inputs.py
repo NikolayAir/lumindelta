@@ -4,6 +4,7 @@ import shutil
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
+from typing import Any, assert_type
 
 import pytest
 
@@ -65,6 +66,88 @@ def test_loads_readings_in_acquisition_order_with_source_evidence(
     assert session.measurements_sha256 == sha256(table_bytes).hexdigest()
     assert manifest_path.read_bytes() == manifest_bytes
     assert table_path.read_bytes() == table_bytes
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "value"),
+    [
+        (None, "session_id", "other"),
+        ("conditions", "display_id", "another-display"),
+        ("patches", "middle", 255),
+    ],
+)
+@pytest.mark.parametrize("operation", ["add", "replace", "delete"])
+def test_rejected_edits_preserve_session_evidence(
+    session_directory: Path,
+    section: str | None,
+    key: str,
+    value: str | int,
+    operation: str,
+):
+    raw = (session_directory / "session.json").read_bytes()
+    csv = (session_directory / "measurements.csv").read_bytes()
+    session = load_session(session_directory)
+    other = load_session(session_directory)
+    manifest = session.manifest
+    # Exercise writes that static callers cannot make through Mapping.
+    entries: Any = manifest if section is None else manifest[section]
+
+    with pytest.raises(TypeError):
+        if operation == "delete":
+            del entries[key]
+        elif operation == "add":
+            entries["extra"] = value
+        else:
+            entries[key] = value
+
+    assert session.manifest == json.loads(raw)
+    assert session.manifest_sha256 == sha256(raw).hexdigest()
+    assert session.measurements_sha256 == sha256(csv).hexdigest()
+    assert session == other
+    assert (session_directory / "session.json").read_bytes() == raw
+    assert (session_directory / "measurements.csv").read_bytes() == csv
+
+
+def test_reloading_corrected_inputs_keeps_the_first_session(session_directory: Path):
+    path = session_directory / "session.json"
+    original = path.read_bytes()
+    first = load_session(session_directory)
+    corrected = json.loads(original)
+    corrected["conditions"]["display_id"] = "corrected-display"
+    corrected["patches"]["middle"] = 127
+    path.write_text(json.dumps(corrected), encoding="utf-8")
+    second = load_session(session_directory)
+
+    assert first.manifest == json.loads(original)
+    assert second.manifest == corrected
+    assert first.manifest_sha256 == sha256(original).hexdigest()
+    assert second.manifest_sha256 == sha256(path.read_bytes()).hexdigest()
+    assert first.manifest_sha256 != second.manifest_sha256
+    assert first.measurements_sha256 == second.measurements_sha256
+    assert first.readings == second.readings
+
+
+def test_manifest_lookup_iteration_and_copies(session_directory: Path):
+    session = load_session(session_directory)
+    manifest = session.manifest
+    expected = json.loads((session_directory / "session.json").read_bytes())
+    assert_type(manifest["session_id"], str)
+    assert_type(manifest["conditions"]["display_id"], str | None)
+    assert_type(manifest["patches"]["middle"], int)
+    assert dict(manifest) == expected
+    assert dict(manifest["conditions"]) == expected["conditions"]
+    assert dict(manifest["patches"]) == expected["patches"]
+    with pytest.raises(KeyError):
+        manifest["__class__"]
+
+    shallow = dict(manifest)
+    retained: Any = shallow["patches"]
+    with pytest.raises(TypeError):
+        retained["middle"] = 255
+    patches = dict(manifest["patches"])
+    patches["middle"] = 255
+    assert manifest["patches"]["middle"] == 128
+    assert manifest["conditions"]["ambient_light"] is None
 
 
 def test_fingerprints_include_byte_order_mark_and_original_line_endings(

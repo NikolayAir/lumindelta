@@ -5,12 +5,13 @@ import hashlib
 import io
 import json
 import re
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, fields
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal, TypedDict, cast
+from types import MappingProxyType
+from typing import Literal, cast, overload
 
 MANIFEST_VERSION = 1
 OBSERVER = "CIE 1931 2 degree"
@@ -44,7 +45,10 @@ class InputError(ValueError):
     """The supplied files do not meet the session input contract."""
 
 
-class SessionManifest(TypedDict):
+@dataclass(frozen=True, slots=True, eq=False)
+class SessionManifest(Mapping[str, object]):
+    """Read-only metadata with mapping equality and typed field lookups."""
+
     schema_version: int
     session_id: str
     data_kind: Literal["measured", "synthetic"]
@@ -54,8 +58,41 @@ class SessionManifest(TypedDict):
     xyz_scale: str
     y_unit: str
     stimulus: str
-    conditions: dict[str, str | None]
-    patches: dict[str, int]
+    conditions: Mapping[str, str | None]
+    patches: Mapping[str, int]
+
+    @overload
+    def __getitem__(self, key: Literal["conditions"]) -> Mapping[str, str | None]: ...
+    @overload
+    def __getitem__(self, key: Literal["patches"]) -> Mapping[str, int]: ...
+    @overload
+    def __getitem__(self, key: Literal["schema_version"]) -> int: ...
+    @overload
+    def __getitem__(
+        self, key: Literal["data_kind"]
+    ) -> Literal["measured", "synthetic"]: ...
+    @overload
+    def __getitem__(self, key: Literal["acquired_at", "provenance"]) -> str | None: ...
+    @overload
+    def __getitem__(
+        self, key: Literal["session_id", "observer", "xyz_scale", "y_unit", "stimulus"]
+    ) -> str: ...
+    @overload
+    def __getitem__(self, key: str) -> object: ...
+
+    def __getitem__(self, key: str) -> object:
+        if key not in _MANIFEST_KEYS:
+            raise KeyError(key)
+        return getattr(self, key)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(_MANIFEST_KEYS)
+
+    def __len__(self) -> int:
+        return len(_MANIFEST_KEYS)
+
+
+_MANIFEST_KEYS = tuple(field.name for field in fields(SessionManifest))
 
 
 @dataclass(frozen=True)
@@ -202,7 +239,7 @@ def _read_manifest(text: str, path: Path) -> SessionManifest:
             json.loads(
                 text, object_pairs_hook=_unique_members, parse_constant=_reject_constant
             ),
-            SessionManifest.__required_keys__,
+            _MANIFEST_KEYS,
             "manifest",
         )
         version = fields["schema_version"]
@@ -237,8 +274,8 @@ def _read_manifest(text: str, path: Path) -> SessionManifest:
             xyz_scale="absolute",
             y_unit=Y_UNIT,
             stimulus=STIMULUS,
-            conditions=conditions,
-            patches=_patches(fields["patches"]),
+            conditions=MappingProxyType(conditions),
+            patches=MappingProxyType(_patches(fields["patches"])),
         )
     except (ValueError, RecursionError) as error:
         raise InputError(f"{path}: {error}") from error
@@ -253,7 +290,7 @@ def _component(value: str, name: str) -> Decimal:
 
 
 def _read_measurements(
-    text: str, path: Path, patches: dict[str, int]
+    text: str, path: Path, patches: Mapping[str, int]
 ) -> tuple[Reading, ...]:
     reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     readings: list[Reading] = []
