@@ -2,9 +2,11 @@
 
 *Compare with context.*
 
-LuminDelta helps engineers inspect absolute luminance measurements from a standard dynamic range (SDR) display. A change in the test pattern or instrument can affect a reading even when the display settings stay the same. LuminDelta links each reading to the intended stimulus, recorded measurement conditions and source record.
+LuminDelta is a Python tool for reviewing recorded display measurements. It loads a description of the test setup and a table of individual readings. If a reading looks unexpected, you can find its row in the input file and check the recorded display, instrument and intended test patch (the area defined for measurement).
 
-The Python API loads and validates one session at a time. Comparing sessions from the same physical display is planned.
+The Python API loads and validates one standard dynamic range (SDR) session at a time. Luminance describes light from the display surface in the direction of measurement. The loader preserves absolute luminance in candelas per square metre (cd/m²).
+
+Comparisons of sessions from the same physical display are planned. One use is reviewing measurements taken before and after a brightness setting change. Each reported difference will link back to the readings for the same RGB code.
 
 ## Load a session
 
@@ -34,13 +36,15 @@ The two `middle` readings record 39 and 41.125000 cd/m² for the same mid-grey p
 
 ### Trace a reading
 
-The third reading in the output is measurement `m-27` on line 2 of [measurements.csv](examples/synthetic/session/measurements.csv). Its `source_ref` points to the fictional `demo archive, record 3`. In [session.json](examples/synthetic/session/session.json), `patches` maps `middle` to code 128 and `conditions` identifies the display (`demo-display-01`) and instrument (`demo-meter-01`).
+The third reading in the output is measurement `m-27`. Its `csv_line` identifies line 2 of [measurements.csv](examples/synthetic/session/measurements.csv). Use its `patch_id`, `middle`, to find RGB code 128 in the `patches` mapping in [session.json](examples/synthetic/session/session.json). The same manifest records the display (`demo-display-01`) and instrument (`demo-meter-01`). The reading's optional `source_ref` points to the fictional `demo archive, record 3`.
 
-The session's SHA-256 fingerprints identify the exact bytes read from each input file. Keep the original instrument export to follow references to earlier records.
+The session stores a SHA-256 fingerprint for each input file. A reviewer can recompute a fingerprint to check that a file matches the bytes the loader read. Keep the original instrument export to follow references to earlier records.
 
 ### Load your own data
 
-Pass the directory containing `session.json` and `measurements.csv` to `load_session()`. Catch `lumindelta.InputError` to report rejected input. A CSV row diagnostic identifies its first physical line. See the [session format](docs/formats.md) for required fields and the [measurement guide](docs/method.md) for the conditions to record.
+Prepare both files using the [session format](docs/formats.md) and pass their directory to `load_session()`. The [measurement guide](docs/method.md) explains what to record about the display and test setup.
+
+Catch `lumindelta.InputError` to report rejected input. For example, a reading with an undefined patch ID produces a diagnostic with the CSV filename and the line where the row starts.
 
 ## Run the offline checks
 

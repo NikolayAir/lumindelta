@@ -2,7 +2,9 @@
 
 ## Session directory
 
-Place `session.json` and `measurements.csv` in the same directory. The loader reads UTF-8 with an optional initial byte order mark. The manifest is limited to 64 KiB. The CSV is limited to 4 MiB and 20,000 readings. The SHA-256 fingerprints cover the original bytes, including any byte order mark and line endings.
+Place two files in the same directory. The session manifest (`session.json`) records the test setup and defines the patches. The measurements table (`measurements.csv`) contains the individual readings. Each reading refers to its patch through `patch_id`. Repeated readings share a patch identifier and keep their own measurement identifiers and acquisition order values.
+
+The loader reads UTF-8 with an optional initial byte order mark. The manifest is limited to 64 KiB. The CSV is limited to 4 MiB and 20,000 readings. The SHA-256 fingerprints cover the original bytes, including any byte order mark and line endings.
 
 ## Manifest version 1
 
@@ -63,6 +65,8 @@ Use only readings suitable for the acquisition. Record instrument flags or exclu
 ## Loaded session
 
 `lumindelta.load_session()` returns a validated `Session` with a read-only manifest and a tuple of individual readings sorted by acquisition order. Each reading contains its measurement identifier, patch identifier, acquisition order, XYZ as three `Decimal` values, the first physical CSV line of the record and an optional source reference.
+
+For a `reading` in `session.readings`, use `session.manifest["patches"][reading.patch_id]` to look up its neutral RGB code. The `session.manifest["conditions"]` mapping holds the recorded setup, and `reading.csv_line` locates the record in the input CSV.
 
 A reading with Y = 0 records a luminance of 0 cd/m². A declared patch without a measurement has no entry in the readings tuple.
 
