@@ -2,9 +2,11 @@
 
 ## Stimulus and scale
 
-Use full-range 8-bit neutral RGB stimuli through a documented SDR signal path. Each permitted code represents equal red, green and blue values. The recorded code describes the planned stimulus. Record the signal path, patch position, area, background and timing to describe how the stimulus reached the display. The CIE 1931 2° standard observer specifies the colour-matching functions. Record the meter's geometry separately. [CIE 1931 observer data](https://cie.co.at/datatable/cie-1931-colour-matching-functions-2-degree-observer) [ArgyllCMS patch presentation options](https://www.argyllcms.com/doc/dispread.html)
+Use full-range 8-bit neutral RGB stimuli through a documented SDR signal path. Each permitted code represents equal red, green and blue values. The recorded code describes the planned stimulus. Record the signal path, patch position, area, background and timing to describe how the stimulus reached the display. For example, the [ArgyllCMS `dispread` options](https://www.argyllcms.com/doc/dispread.html) include settings for patch position, size and background.
 
-Record absolute emission XYZ on a scale where Y expresses luminance in cd/m². Check the scale before using exported values. An Argyll CTI3 export can contain XYZ normalised to white Y = 100. Look for the measured absolute white Y in the export metadata before converting such values and record the conversion and original export in the session provenance. [CIE 1931 XYZ colourimetric system](https://www.cie.co.at/eilvterm/17-23-045) [ArgyllCMS CTI3 format](https://www.argyllcms.com/doc/ti3_format.html)
+The CIE 1931 2° standard observer specifies the [colour-matching functions](https://cie.co.at/datatable/cie-1931-colour-matching-functions-2-degree-observer). Record the meter's geometry separately.
+
+In the [CIE 1931 XYZ colourimetric system](https://www.cie.co.at/eilvterm/17-23-045), Y is proportional to luminance. Record absolute emission XYZ with Y in cd/m². Check the scale before using exported values. An [Argyll CTI3 export](https://www.argyllcms.com/doc/ti3_format.html) can contain XYZ normalised to white Y = 100. Look for the measured absolute white Y in the export metadata before converting such values and record the conversion and original export in the session provenance.
 
 ## Acquisition context and source records
 
