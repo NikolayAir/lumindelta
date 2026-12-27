@@ -2,7 +2,9 @@
 
 ## Session directory
 
-Place `session.json` and `measurements.csv` in the same directory. The loader reads UTF-8 with an optional initial byte order mark. The manifest is limited to 64 KiB. The CSV is limited to 4 MiB and 20,000 readings. The SHA-256 fingerprints cover the original bytes, including any byte order mark and line endings.
+Place two files in the same directory. The session manifest (`session.json`) records the test setup and defines the patches. The measurements table (`measurements.csv`) contains the individual readings. Each reading refers to its patch through `patch_id`. Repeated readings share a patch identifier and keep their own measurement identifiers and acquisition order values.
+
+The loader reads UTF-8 with an optional initial byte order mark. The manifest is limited to 64 KiB. The CSV is limited to 4 MiB and 20,000 readings. The SHA-256 fingerprints cover the original bytes, including any byte order mark and line endings.
 
 ## Manifest version 1
 
@@ -22,7 +24,7 @@ Supply every field in the table exactly once. Duplicate JSON members and unexpec
 | `conditions` | Object with all acquisition fields below. |
 | `patches` | Object mapping 1–256 patch identifiers to distinct integer codes from 0 to 255. Code `c` denotes `R = G = B = c`. |
 
-Use 1–500 printable characters without surrounding whitespace for known text values. Use `null` for unknown conditions. A patch definition may remain in the manifest when there is no corresponding reading. [Synthetic manifest](../examples/synthetic/session/session.json)
+Use 1–500 printable characters without surrounding whitespace for known text values. Use `null` for unknown conditions. A patch definition may remain in the manifest when there is no corresponding reading, as with `high-grey` in the [synthetic session manifest](../examples/synthetic/session/session.json).
 
 The `display_id` and `instrument_id` fields follow the text rules and preserve the supplied characters and case. Use a consistent identifier for the individual physical unit across sessions, such as a serial number or laboratory asset ID. Include a unit-specific reference when recording a model name. Use `null` if the individual unit is unknown.
 
@@ -43,6 +45,8 @@ The `display_id` and `instrument_id` fields follow the text rules and preserve t
 
 Supply the following header and at least one measurement row. Quote fields containing commas. Within a quoted field, represent a literal double quote by doubling it. A double quote after the first character in an unquoted `source_ref` is part of the value. Supply each field without surrounding whitespace.
 
+The excerpt from the [synthetic CSV](../examples/synthetic/session/measurements.csv) shows a quoted source reference containing a comma.
+
 ```csv
 measurement_id,patch_id,order,X,Y,Z,source_ref
 m-27,middle,30,39,41.125000,44,"demo archive, record 3"
@@ -56,11 +60,13 @@ m-27,middle,30,39,41.125000,44,"demo archive, record 3"
 | `X`, `Y`, `Z` | Non-negative decimal strings up to `999999.999999`, with up to six fractional digits, no leading zeros apart from a single `0`, and no sign or exponent. These bounds describe the input format. |
 | `source_ref` | Reference to the original record when prepared from another file. Leave it empty if unavailable. Use up to 500 printable characters without surrounding whitespace. |
 
-Use only readings suitable for the acquisition. Record instrument flags or excluded readings with the original export and its preparation method. A rejected row diagnostic points to its first physical CSV line, counting the header as line 1. [Synthetic readings](../examples/synthetic/session/measurements.csv)
+Use only readings suitable for the acquisition. Record instrument flags or excluded readings with the original export and its preparation method. A rejected row diagnostic points to its first physical CSV line, counting the header as line 1.
 
 ## Loaded session
 
 `lumindelta.load_session()` returns a validated `Session` with a read-only manifest and a tuple of individual readings sorted by acquisition order. Each reading contains its measurement identifier, patch identifier, acquisition order, XYZ as three `Decimal` values, the first physical CSV line of the record and an optional source reference.
+
+For a `reading` in `session.readings`, use `session.manifest["patches"][reading.patch_id]` to look up its neutral RGB code. The `session.manifest["conditions"]` mapping holds the recorded setup, and `reading.csv_line` locates the record in the input CSV.
 
 A reading with Y = 0 records a luminance of 0 cd/m². A declared patch without a measurement has no entry in the readings tuple.
 
@@ -95,4 +101,4 @@ The example serialises only the manifest copy. The loaded `Session` keeps its re
 
 `manifest_sha256` and `measurements_sha256` are the SHA-256 fingerprints of the bytes read from `session.json` and `measurements.csv`, respectively. Serialising the same manifest values again can produce different bytes and a different fingerprint. The stored fingerprints describe the bytes read at load time.
 
-The loader opens the input files for reading and raises `lumindelta.InputError` for rejected input. Diagnostics identify the affected file and, for rejected CSV records, the first physical line of the record. Keep the original exports so you can follow any supplied source references. See [Recording an SDR measurement session](method.md).
+The loader opens the input files for reading and raises `lumindelta.InputError` for rejected input. Diagnostics identify the affected file and, for rejected CSV records, the first physical line of the record. Keep the original exports so you can follow any supplied source references. The [measurement guide](method.md#acquisition-context-and-source-records) describes the acquisition details to record.
